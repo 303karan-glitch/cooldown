@@ -1,12 +1,19 @@
-# Cooldown
+<p align="center"><img src="docs/icon.png" width="112" alt="Cooldown icon"></p>
 
-**Keeps your Windows laptop from overheating.** Free, by Karan Solanki — from the maker of [Spotless](https://github.com/303karan-glitch/spotless).
+<h1 align="center">Cooldown</h1>
+
+<p align="center"><b>Keeps your Windows laptop from overheating.</b><br>
+Free, by Karan Solanki — from the maker of <a href="https://github.com/303karan-glitch/spotless">Spotless</a>.</p>
+
+<p align="center"><a href="https://github.com/303karan-glitch/cooldown/releases/latest"><b>⬇ Download Cooldown for Windows</b></a> · free · 1.4 MB · Windows 10 and 11</p>
+
+<p align="center"><img src="docs/desktop.png" alt="The Cooldown card on the desktop"></p>
 
 Laptops can get so hot under heavy work or games that everything stops responding, and the only way out is a restart (and whatever you hadn't saved is gone). Cooldown puts the temperature by the clock and gives you one bar to keep it down.
 
 <p>
-  <img src="docs/card.png" alt="Cooldown card" width="380">
-  <img src="docs/card-warning.png" alt="Cooldown warning" width="380">
+  <img src="docs/card.png" alt="Cooldown card" width="49%">
+  <img src="docs/card-warning.png" alt="Cooldown warning" width="49%">
 </p>
 
 ## How it works

@@ -41,12 +41,13 @@ namespace Cooldown
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
         // pictures of the card for the README and for checking the design
+        // pictures for the README, drawn at 2x so they stay sharp on high-DPI screens
         static void Preview(string dir)
         {
             Directory.CreateDirectory(dir);
-            Save(new Popup(new TrayApp(2, 72.4, 80, 88)).Snapshot(false), Path.Combine(dir, "card.png"));
-            Save(new Popup(new TrayApp(1, 91.2, 99, 88)).Snapshot(true), Path.Combine(dir, "card-warning.png"));
-            using (Bitmap b = Art.AppIcon(256)) b.Save(Path.Combine(dir, "icon.png"), ImageFormat.Png);
+            Save(new Popup(new TrayApp(2, 72.4, 80, 88)) { PictureScale = 2f }.Snapshot(false), Path.Combine(dir, "card.png"));
+            Save(new Popup(new TrayApp(1, 91.2, 99, 88)) { PictureScale = 2f }.Snapshot(true), Path.Combine(dir, "card-warning.png"));
+            using (Bitmap b = Art.AppIcon(512)) b.Save(Path.Combine(dir, "icon.png"), ImageFormat.Png);
         }
         static void Save(Bitmap b, string path) { using (b) b.Save(path, ImageFormat.Png); }
 
@@ -933,6 +934,8 @@ namespace Cooldown
         }
 
         // for screenshots and checks: the card as an image
+        public float PictureScale { set { s = value; } }   // for the README pictures
+
         public Bitmap Snapshot(bool warning)
         {
             bool w = Warning; Warning = warning;
