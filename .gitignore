@@ -1,0 +1,7 @@
+# build output (attach Cooldown.exe to a GitHub release instead)
+Release/
+src/Cooldown.ico
+
+# created next to the .exe when it runs
+settings.txt
+thermal-log.csv

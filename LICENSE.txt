@@ -1,0 +1,17 @@
+COOLDOWN - LICENCE
+Copyright (c) 2026 Karan Solanki.
+
+Cooldown is free. You may install and use it on any computer, and you may
+give copies to anyone, as long as you pass it on unchanged, free of charge, and
+with this licence and the copyright notices.
+
+You may not sell Cooldown, charge for it, or pass off a changed copy as
+your own.
+
+Cooldown is provided "as is", without warranty of any kind. To the extent
+the law allows, its maker is not liable for any loss or damage arising from its
+use.
+
+Cooldown includes the Fira Sans typeface, which remains under the SIL Open
+Font Licence (see the Licences folder). Nothing in this licence limits your
+rights under it.
