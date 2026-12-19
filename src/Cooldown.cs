@@ -25,17 +25,20 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Keeps your laptop cool")]
 [assembly: AssemblyCompany("Karan Solanki")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Karan Solanki")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace Cooldown
 {
     static class Program
     {
         public const string App = "Cooldown";
-        public const string Version = "1.0";
+        public const string Version = "1.1";
+        public const string SupportUrl = "https://buymeacoffee.com/allthingssola";   // same as Spotless
+        public const string ShowEventName = "Local\\CooldownShow";
 
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
         // pictures of the card for the README and for checking the design
         static void Preview(string dir)
@@ -57,7 +60,14 @@ namespace Cooldown
             bool created;
             using (Mutex m = new Mutex(true, "Local\\CooldownTrayApp", out created))
             {
-                if (!created) return;   // already running
+                if (!created)
+                {
+                    // already running: ask it to open its card (this is how the Spotless dock,
+                    // the Start menu and double-clicking the .exe reach it when the tray is hidden)
+                    try { AllowSetForegroundWindow(-1); } catch { }
+                    try { using (EventWaitHandle ev = EventWaitHandle.OpenExisting(ShowEventName)) ev.Set(); } catch { }
+                    return;
+                }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Fonts.LoadFonts();
@@ -366,6 +376,8 @@ namespace Cooldown
         bool autostart = true, autostartKnown;
 
         NotifyIcon tray;
+        ContextMenuStrip menu;
+        EventWaitHandle showEvent;
         Popup popup;
         Sensors sensors;
         System.Windows.Forms.Timer timer;
@@ -390,7 +402,21 @@ namespace Cooldown
 
             tray = new NotifyIcon();
             tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) popup.Toggle(); };
-            tray.ContextMenuStrip = BuildMenu();
+            menu = BuildMenu();
+            tray.ContextMenuStrip = menu;
+
+            // opening Cooldown again opens the card
+            showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
+            Thread listen = new Thread(delegate()
+            {
+                while (true)
+                {
+                    showEvent.WaitOne();
+                    try { popup.BeginInvoke(new MethodInvoker(popup.ShowFromLaunch)); } catch { }
+                }
+            });
+            listen.IsBackground = true;
+            listen.Start();
 
             ApplyStop(StopIndex, "start");
             tray.Visible = true;
@@ -428,6 +454,8 @@ namespace Cooldown
             start.Click += delegate { SetAutostart(!autostart); };
             ToolStripMenuItem folder = new ToolStripMenuItem("Open log folder");
             folder.Click += delegate { try { Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } };
+            ToolStripMenuItem coffee = new ToolStripMenuItem("Buy me a coffee");
+            coffee.Click += delegate { try { Process.Start(Program.SupportUrl); } catch { } };
             ToolStripMenuItem exit = new ToolStripMenuItem("Exit (CPU back to full speed)");
             exit.Click += delegate { ExitApp(); };
 
@@ -435,7 +463,11 @@ namespace Cooldown
             menu.Items.Add(start);
             menu.Items.Add(folder);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(coffee);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(exit);
+            menu.Opened += delegate { MenuOpen = true; };
+            menu.Closed += delegate { MenuOpen = false; };
             foreach (ToolStripItem i in menu.Items) if (i is ToolStripMenuItem) i.Padding = new Padding(4, 3, 14, 3);
 
             menu.Opening += delegate
@@ -449,6 +481,15 @@ namespace Cooldown
 
         public string StopName { get { return Stops[StopIndex].Name; } }
         public bool AtMaxCool { get { return StopIndex == Stops.Length - 1; } }
+
+        // where you last dragged the card (window top-left, screen pixels)
+        public int PosX = int.MinValue, PosY = int.MinValue;
+        public bool HasPos { get { return PosX != int.MinValue; } }
+        public void SavePos(int x, int y) { PosX = x; PosY = y; SaveSettings(); }
+
+        // the same menu as the tray icon, from the card (the tray is hidden under the Spotless dock)
+        public bool MenuOpen;
+        public void ShowMenu(Point screen) { if (menu != null) menu.Show(screen); }
 
         public void ApplyStop(int i, string why)
         {
@@ -558,9 +599,12 @@ namespace Cooldown
                     if (k == "stop") StopIndex = Math.Max(0, Math.Min(Stops.Length - 1, v));
                     if (k == "warn") WarnC = Math.Max(60, Math.Min(99, v));
                     if (k == "autostart") { autostart = v != 0; autostartKnown = true; }
+                    if (k == "x") PosX = v;
+                    if (k == "y") PosY = v;
                 }
             }
             catch { }
+            if (PosX == int.MinValue || PosY == int.MinValue) { PosX = PosY = int.MinValue; }
         }
 
         void SaveSettings()
@@ -568,7 +612,8 @@ namespace Cooldown
             try
             {
                 File.WriteAllText(Path.Combine(Dir, "settings.txt"),
-                    "stop=" + StopIndex + "\r\nwarn=" + WarnC + "\r\nautostart=" + (autostart ? 1 : 0) + "\r\n");
+                    "stop=" + StopIndex + "\r\nwarn=" + WarnC + "\r\nautostart=" + (autostart ? 1 : 0) + "\r\n" +
+                    (HasPos ? "x=" + PosX + "\r\ny=" + PosY + "\r\n" : ""));
             }
             catch { }
         }
@@ -685,14 +730,17 @@ namespace Cooldown
         TrayApp app;
         float s = 1f;
         public bool Warning;
-        bool dragging;
+        bool dragging;               // moving the slider
         float dragX;
+        bool moving;                 // moving the card
+        Point moveStart, winStart;
         DateTime hiddenAt = DateTime.MinValue;
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
 
         // sizes in 96-dpi pixels
         const int M = 18;            // room for the shadow (Spotless card margin)
         const int CW = 328;          // card width
-        const int BaseH = 196;       // card height without the warning
+        const int BaseH = 222;       // card height without the warning
         const int BannerH = 54;      // extra height with the warning
 
         Font fCaps, fBig, fBody, fLabel, fLabelSel, fGlyph;
@@ -733,14 +781,36 @@ namespace Cooldown
         float X0 { get { return (M + 38) * s; } }
         float X1 { get { return (M + CW - 38) * s; } }
         float StopX(int i) { return X0 + (X1 - X0) * i / (TrayApp.Stops.Length - 1); }
-        float TrackY { get { return Top0 + 140 * s; } }
+        float TrackY { get { return Top0 + 166 * s; } }
         RectangleF CloseRect { get { return new RectangleF((M + CW - 44) * s, (M + 15) * s, 28 * s, 28 * s); } }
+        RectangleF MoreRect { get { return new RectangleF((M + CW - 52) * s, Top0 + 8 * s, 36 * s, 26 * s); } }
 
+        // where you last dragged it, kept on screen; otherwise bottom right, above the taskbar or dock
         void Place()
         {
-            int w = (int)((CW + 2 * M) * s), h = (int)((CardH + 2 * M) * s);
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            Bounds = new Rectangle(wa.Right - w + (int)(6 * s), wa.Bottom - h + (int)(6 * s), w, h);
+            int w = (int)((CW + 2 * M) * s), h = (int)((CardH + 2 * M) * s), m = (int)(M * s);
+            if (app.HasPos)
+            {
+                Rectangle wa = Screen.FromPoint(new Point(app.PosX + w / 2, app.PosY + m + 10)).WorkingArea;
+                int x = Math.Max(wa.Left - m, Math.Min(app.PosX, wa.Right - w + m));
+                int y = Math.Max(wa.Top - m, Math.Min(app.PosY, wa.Bottom - h + m));
+                Bounds = new Rectangle(x, y, w, h);
+            }
+            else
+            {
+                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                Bounds = new Rectangle(wa.Right - w + (int)(6 * s), wa.Bottom - h + (int)(6 * s), w, h);
+            }
+        }
+
+        // Cooldown was opened again (dock, Start menu, .exe): show the card and give it the keyboard
+        public void ShowFromLaunch()
+        {
+            Place();
+            if (!Visible) Show();
+            Redraw();
+            Activate();
+            try { SetForegroundWindow(Handle); } catch { }
         }
 
         public void Toggle()
@@ -771,6 +841,7 @@ namespace Cooldown
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
+            if (app.MenuOpen || moving) return;   // its own menu, or being moved: stay
             Warning = false;
             Hide();
         }
@@ -778,7 +849,7 @@ namespace Cooldown
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (!Visible) { hiddenAt = DateTime.Now; dragging = false; }
+            if (!Visible) { hiddenAt = DateTime.Now; dragging = false; moving = false; }
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -798,23 +869,50 @@ namespace Cooldown
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            if (e.Button == MouseButtons.Right) return;   // menu on release
             if (Warning && CloseRect.Contains(e.Location)) { Warning = false; Hide(); return; }
+            if (MoreRect.Contains(e.Location))
+            {
+                app.ShowMenu(PointToScreen(new Point((int)MoreRect.Left, (int)MoreRect.Bottom)));
+                return;
+            }
             if (e.Y > TrackY - 28 * s && e.Y < TrackY + 42 * s)
             {
                 dragging = true;
                 dragX = Math.Max(X0, Math.Min(X1, e.X));
                 Capture = true;
                 Redraw();
+                return;
             }
+            // anywhere else on the card: drag it around
+            moving = true;
+            moveStart = Cursor.Position;
+            winStart = Location;
+            Capture = true;
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             if (dragging) { dragX = Math.Max(X0, Math.Min(X1, e.X)); Redraw(); }
+            if (moving)
+            {
+                Point c = Cursor.Position;
+                Location = new Point(winStart.X + c.X - moveStart.X, winStart.Y + c.Y - moveStart.Y);
+            }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if (e.Button == MouseButtons.Right) { app.ShowMenu(Cursor.Position); return; }
+            if (moving)
+            {
+                moving = false;
+                Capture = false;
+                app.SavePos(Left, Top);
+                Place();      // pull it back if it was dropped half off the screen
+                Redraw();
+                return;
+            }
             if (!dragging) return;
             dragging = false;
             Capture = false;
@@ -900,7 +998,16 @@ namespace Cooldown
                     }
                 }
 
-                float top = Top0;
+                // header: the name, and ••• for the menu (as on the Spotless launcher)
+                Look.Caps(g, "COOLDOWN", fCaps, Color.FromArgb(200, 255, 255, 255), left, Top0 + 16 * s, 2.2f * s, false);
+                RectangleF more = MoreRect;
+                using (SolidBrush b = new SolidBrush(Look.Muted))
+                    for (int i = -1; i <= 1; i++)
+                        g.FillEllipse(b, more.X + more.Width / 2 + i * 6 * s - 1.7f * s, more.Y + more.Height / 2 - 1.7f * s, 3.4f * s, 3.4f * s);
+                using (Pen line = new Pen(Color.FromArgb(18, 255, 255, 255)))
+                    g.DrawLine(line, left, Top0 + 40 * s, right, Top0 + 40 * s);
+
+                float top = Top0 + 26 * s;
 
                 // labels and the two numbers
                 Look.Caps(g, "TEMPERATURE", fCaps, Look.Muted, left, top + 22 * s, 1.6f * s, false);
